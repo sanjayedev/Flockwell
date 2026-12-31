@@ -6,13 +6,30 @@
 	import ProductionChart from '#lib/dashboard/ProductionChart.svelte';
 	import { metrics as layout } from '#lib/dashboard/demo.js';
 	import { onMount } from 'svelte';
-	import { sections, routes, icons, tabs, catalog } from '#lib/dashboard/catalog.js';
+	import { sections, routes, icons, catalog } from '#lib/dashboard/catalog.js';
 	import { Workspace } from '#lib/dashboard/workspace.svelte.js';
 	import { summary, alertsFor, num, rs } from '#lib/dashboard/business.js';
+	import FarmBoard from '#lib/dashboard/FarmBoard.svelte';
 	import Summary from '#lib/dashboard/Summary.svelte';
 	const ws = new Workspace();
 	let totals = $derived(summary(ws.db));
-	let alerts = $derived(alertsFor(ws.db));
+	let alerts = $derived(
+		alertsFor(ws.db).filter(
+			(a) =>
+				(ws.sections.includes(a.section) && ws.registers(a.section).includes(a.key)) ||
+				(ws.account.Role === 'Farm Supervisor' && ['farms', 'batches', 'flocks'].includes(a.key)) ||
+				(['farms', 'batches', 'flocks'].includes(a.key) &&
+					ws.account.Role === 'Logistics Manager' &&
+					a.key !== 'farms')
+		)
+	);
+	function destination(key: string, preferred: number) {
+		return (
+			ws.sections.find((i) => i === preferred && ws.registers(i).includes(key)) ??
+			ws.sections.find((i) => i > 0 && ws.registers(i).includes(key)) ??
+			0
+		);
+	}
 	let metrics = $derived(
 		layout.map((item, i) => ({
 			...item,
@@ -32,6 +49,7 @@
 	let matches = $derived(
 		query.trim()
 			? Object.entries(catalog)
+					.filter(([key, def]) => destination(key, def.section) > 0)
 					.flatMap(([key, def]) =>
 						ws.db[key]
 							.filter((r) =>
@@ -49,7 +67,7 @@
 	function sync() {
 		const index = routes.indexOf(location.hash.slice(1));
 		if (index === active) return;
-		active = index > 0 ? index : 0;
+		active = ws.sections.includes(index) ? index : 0;
 		initial = '';
 		focusId = '';
 		expanded = false;
@@ -72,7 +90,8 @@
 		8: 'MANAGEMENT'
 	};
 	function open(section: number, key = '', id = '') {
-		initial = tabs[section].includes(key) ? key : '';
+		if (!ws.sections.includes(section)) section = 0;
+		initial = ws.registers(section).includes(key) ? key : '';
 		focusId = id;
 		active = section;
 		if (location.hash !== '#' + routes[section]) location.hash = routes[section];
@@ -90,7 +109,15 @@
 		return values.map((value, i) => i * 10 + ',' + (39 - value * 2)).join(' ');
 	}
 	function openNotice() {
-		if (notice) open(notice.section, notice.key, notice.id);
+		if (notice) {
+			if (ws.account.Role === 'Farm Supervisor') open(notice.section);
+			else if (
+				ws.account.Role === 'Logistics Manager' &&
+				['batches', 'flocks'].includes(notice.key)
+			)
+				open(10, 'pickups');
+			else open(destination(notice.key, notice.section) || notice.section, notice.key, notice.id);
+		}
 	}
 </script>
 
@@ -104,14 +131,14 @@
 	></button>{/if}
 <nav class={{ show: expanded }}>
 	<div><img src={logo} alt="" />Flockwell</div>
-	{#each sections as name, i (name)}
+	{#each ws.sections as i (i)}
 		{#if groups[i]}<small>{groups[i]}</small>{/if}
 		<button
 			class={{ active: i === active }}
 			aria-current={i === active ? 'page' : undefined}
 			onclick={() => open(i)}
 		>
-			<Icon index={icons[i]} />{name}
+			<Icon index={icons[i]} />{sections[i]}
 		</button>
 	{/each}
 	<footer>
@@ -137,10 +164,13 @@
 <dialog bind:this={profile} aria-label="Demo profile">
 	<h2>Switch demo account</h2>
 	<p>Preview permissions only. All records are local to this browser.</p>
-	{#each ws.db.users.filter((r) => r.Status === 'Active') as user (user.ID)}<button
+	{#each ws.profiles as user (user.ID)}<button
 			class="issue"
 			onclick={() => {
 				ws.user = user.ID;
+				ws.message = '';
+				query = '';
+				notice = undefined;
 				profile.close();
 				open(0);
 			}}
@@ -163,7 +193,7 @@
 			class="issue"
 			onclick={() => {
 				finder.close();
-				open(match.def.section, match.key, match.r.ID);
+				open(destination(match.key, match.def.section), match.key, match.r.ID);
 			}}
 		>
 			<span>
@@ -229,11 +259,14 @@
 			</button>{/if}
 		<div class="hero">
 			<h1>{active ? sections[active] : 'Operations overview'}</h1>
-			<p>All locations · Local demo · 31 Dec 2026</p>
+			<p>{ws.executive ? 'All locations' : ws.account.Role} · Local demo · 31 Dec 2026</p>
 			<Farm />
 		</div>
 		{#if active}
-			<Summary section={active} {ws} {open} />
+			{#if ws.account.Role !== 'Veterinarian'}<Summary section={active} {ws} {open} />{/if}
+			{#if [1, 2, 10].includes(active) && ['Managing Director', 'General Manager', 'Farm Manager', 'Logistics Manager'].includes(ws.account.Role)}
+				<FarmBoard section={active} {ws} {open} />
+			{/if}
 			{#key active + ':' + navigation}<Records
 					section={active}
 					{open}
@@ -241,6 +274,20 @@
 					{initial}
 					{focusId}
 				/>{/key}
+		{:else if !ws.executive}
+			<section class="summary">
+				<h2>{ws.account.Role}</h2>
+				<div class="tabs" style="margin-top:16px">
+					{#each ws.sections.filter((n) => n > 0) as n (n)}
+						<button class="chosen" onclick={() => open(n)}>{sections[n]}</button>
+					{/each}
+				</div>
+				<p>Switch demo accounts from the sidebar profile. Access is simulated on this device.</p>
+			</section>
+			<section>
+				<h2>Needs attention</h2>
+				{@render issues()}
+			</section>
 		{:else}
 			<div class="grid">
 				{#each metrics as metric (metric.label)}
@@ -296,7 +343,9 @@
 		<h2>{notice.title}</h2>
 		<p>{notice.summary}</p>
 		<p>{notice.description}</p>
-		<button class="green" onclick={openNotice}>Open {sections[notice.section]}</button>
+		<button class="green" onclick={openNotice}>
+			Open {ws.account.Role === 'Logistics Manager' ? sections[10] : sections[notice.section]}
+		</button>
 	{:else}<h2>Needs attention</h2>
 		{@render issues()}{/if}
 	<button onclick={() => dialog.close()}>Close</button>

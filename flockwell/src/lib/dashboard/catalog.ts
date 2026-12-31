@@ -1,3 +1,4 @@
+import { roles } from './permissions.js';
 // Each register declares its fields in display order. Optional fields end in ?.
 // Types are explicit or a comma-separated list of choices. @ links to another register.
 export const sections = [
@@ -55,15 +56,52 @@ const products = 'Live broilers,Table eggs,Chicks,Feed,Spent hens,Other';
 const departments =
 	'Broilers,Layers,Hatchery,Feed mill,Sales,Trade,Inventory,Finance,HR,Fleet,Administration';
 const status = 'Status:Active,Closed';
+const cycle = '|Variety|Harvest state:Growing,Ready,On hold|Harvest date?:date|Hold reason?';
 export const catalog: Record<string, ReturnType<typeof register>> = {
+	farms: register(
+		1,
+		'Farms & sheds',
+		'FA',
+		'Name|Owner|Contact|Location|Shed|Production:Broiler,Layer|Capacity:count|Variety|Next placement?:date|Placement state:Pending,On hold|Hold reason?',
+		[
+			'FA-1|Palladam|K. Arun|0000000001|Palladam|A1|Broiler|40000|Cobb|2027-01-21|Pending|',
+			'FA-2|Pollachi|R. Devi|0000000002|Pollachi|B2|Broiler|45000|Ross||Pending|',
+			'FA-3|Namakkal|S. Mani|0000000003|Namakkal|L1|Layer|50000|White Leghorn||Pending|',
+			'FA-4|Palladam|K. Arun|0000000001|Palladam|A2|Broiler|12000|Cobb|2027-01-02|Pending|'
+		]
+	),
+	assignments: register(11, 'Farm access', 'AS', 'User:@users|Farm:@farms', [
+		'AS-1|US-3|FA-1',
+		'AS-2|US-3|FA-4',
+		'AS-3|US-4|FA-1',
+		'AS-4|US-4|FA-3'
+	]),
+	treatments: register(
+		1,
+		'Health records',
+		'VT',
+		'Cycle:@cycles|Date:date|Observation|Treatment record|Veterinarian|Review?:date|Status:Open,Closed'
+	),
+	pickups: register(
+		10,
+		'Harvest vehicles',
+		'PK',
+		'Cycle:@cycles|Date:date|Vehicle:@vehicles|Driver:@drivers|Load kg:positive|Status:Assigned,Completed,Cancelled|Notes?'
+	),
+	settlements: register(
+		8,
+		'Owner settlements',
+		'STL',
+		'Cycle:@cycles|Rate per kg ₹:positive|Feed deduction per kg ₹:money|Mortality deduction per point ₹:money|Reference'
+	),
 	batches: register(
 		1,
 		'Batches',
 		'BR',
-		'Farm|Shed|Placed:count|Placement:date|Placement cost ₹:money|' + status,
+		'Farm:@farms|Placed:count|Placement:date|Placement cost ₹:money' + cycle,
 		[
-			'BR-221|Palladam|A1|36200|2026-11-26|1158400|Active',
-			'BR-222|Pollachi|B2|42500|2026-12-05|1360000|Active'
+			'BR-221|FA-1|36200|2026-11-26|1158400|Cobb|Ready|2027-01-02|',
+			'BR-222|FA-2|42500|2026-12-05|1360000|Ross|Growing||'
 		]
 	),
 	birds: register(
@@ -90,8 +128,8 @@ export const catalog: Record<string, ReturnType<typeof register>> = {
 		'HV',
 		'Batch:@batches|Date:date|Birds:count|Weight kg:positive|Order?:@orders|Notes?'
 	),
-	flocks: register(2, 'Flocks', 'LY', 'Farm|Shed|Hens:count|Placement:date|' + status, [
-		'LY-118|Namakkal|L1|50000|2026-04-12|Active'
+	flocks: register(2, 'Flocks', 'LY', 'Farm:@farms|Hens:count|Placement:date' + cycle, [
+		'LY-118|FA-3|50000|2026-04-12|White Leghorn|Growing||'
 	]),
 	eggs: register(
 		2,
@@ -103,15 +141,20 @@ export const catalog: Record<string, ReturnType<typeof register>> = {
 			'EG-2|LY-118|2026-12-30|38000|3000|400|120|5450|0'
 		]
 	),
-	hens: register(2, 'Spent hens', 'SH', 'Flock:@flocks|Date:date|Birds:count|Order:@orders'),
+	hens: register(
+		2,
+		'Spent hens',
+		'SH',
+		'Flock:@flocks|Date:date|Birds:count|Order:@orders|Weight kg?:positive'
+	),
 	hatches: register(
 		3,
 		'Hatch batches',
 		'HT',
-		'Location|Scheduled:date|Eggs set:count|Incubator|Hatcher|Set date:date|Egg lot|Status:Scheduled,Incubating,Hatched,Closed',
+		'Location|Scheduled:date|Eggs set:count|Incubator|Hatcher|Set date:date|Egg lot|Status:Scheduled,Incubating,Hatched,Closed,On hold|Variety',
 		[
-			'HT-204|Namakkal|2026-12-31|12000|I-03|H-02|2026-12-10|E-391|Incubating',
-			'HT-203|Namakkal|2026-12-31|10000|I-01|H-01|2026-12-10|E-390|Hatched'
+			'HT-204|Namakkal|2026-12-31|12000|I-03|H-02|2026-12-10|E-391|Incubating|Cobb',
+			'HT-203|Namakkal|2026-12-31|10000|I-01|H-01|2026-12-10|E-390|Hatched|Ross'
 		]
 	),
 	chicks: register(
@@ -132,10 +175,10 @@ export const catalog: Record<string, ReturnType<typeof register>> = {
 		4,
 		'Production',
 		'FM',
-		'Mill|Product|Date:date|Output kg:positive|Formula:@formulas|Materials ₹:money|Processing ₹:money|Quality:Pending,Passed,Held|Quality notes?',
+		'Mill|Product|Date:date|Output kg:positive|Formula:@formulas|Materials ₹:money|Processing ₹:money|Quality:Pending,Passed,Held|Quality notes?|Variety',
 		[
-			'FM-1|Palladam|Finisher feed|2026-12-31|24000|FR-1|672000|48000|Passed|QC-11',
-			'FM-2|Palladam|Grower feed|2026-12-31|12400|FR-2|347200|24800|Passed|QC-12'
+			'FM-1|Palladam|Finisher feed|2026-12-31|24000|FR-1|672000|48000|Passed|QC-11|Finisher',
+			'FM-2|Palladam|Grower feed|2026-12-31|12400|FR-2|347200|24800|Passed|QC-12|Grower'
 		]
 	),
 	formulas: register(
@@ -373,12 +416,10 @@ export const catalog: Record<string, ReturnType<typeof register>> = {
 		11,
 		'User accounts',
 		'US',
-		'Name|Role:Administrator,Manager,Viewer|Branch:@branches|' + status,
-		[
-			'US-1|Sanjay E|Administrator|BH-1|Active',
-			'US-2|Anita Kumar|Manager|BH-2|Active',
-			'US-3|Demo viewer|Viewer|BH-1|Active'
-		]
+		'Name|Role:' + roles.join(',') + ',Viewer' + '|Branch:@branches|' + status,
+		roles.map((role, i) =>
+			['US-' + (i + 1), i === 0 ? 'Sanjay E' : 'Demo ' + (i + 1), role, 'BH-1', 'Active'].join('|')
+		)
 	),
 	branches: register(11, 'Branches', 'BH', 'Name|Location|Manager|' + status, [
 		'BH-1|Head office|Coimbatore|Sanjay E|Active',
@@ -395,17 +436,37 @@ export const catalog: Record<string, ReturnType<typeof register>> = {
 };
 export const tabs = [
 	[],
-	['batches', 'birds', 'vaccines', 'harvest', 'orders'],
-	['flocks', 'eggs', 'hens', 'stock', 'orders'],
+	[
+		'batches',
+		'farms',
+		'birds',
+		'vaccines',
+		'treatments',
+		'harvest',
+		'pickups',
+		'settlements',
+		'orders'
+	],
+	['flocks', 'farms', 'eggs', 'treatments', 'hens', 'pickups', 'settlements', 'stock', 'orders'],
 	['hatches', 'chicks', 'transfers', 'purchases', 'stock', 'orders'],
 	['feed', 'formulas', 'distribution', 'purchases', 'suppliers', 'stock', 'orders'],
 	['orders', 'customers', 'rates', 'returns', 'receipts', 'trips'],
 	['shipments', 'partners', 'customs'],
 	['stock', 'moves', 'purchases', 'suppliers'],
-	['expenses', 'income', 'orders', 'receipts', 'purchases', 'payments', 'feed', 'payroll'],
+	[
+		'expenses',
+		'settlements',
+		'income',
+		'orders',
+		'receipts',
+		'purchases',
+		'payments',
+		'feed',
+		'payroll'
+	],
 	['employees', 'attendance', 'leave', 'payroll', 'advances', 'documents'],
-	['trips', 'vehicles', 'drivers', 'maintenance'],
-	['users', 'branches', 'approvals']
+	['trips', 'pickups', 'vehicles', 'drivers', 'maintenance'],
+	['users', 'assignments', 'branches', 'approvals']
 ];
 export function seed(): Book {
 	const db: Book = Object.fromEntries(
@@ -425,5 +486,6 @@ export function seed(): Book {
 			Deaths: '0'
 		});
 	}
+	for (const row of [...db.batches, ...db.flocks]) row.Status = 'Active';
 	return db;
 }

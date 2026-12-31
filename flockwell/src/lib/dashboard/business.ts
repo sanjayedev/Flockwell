@@ -1,3 +1,11 @@
+import {
+	checkProduction,
+	cycles,
+	occupant,
+	productionDetails,
+	remaining,
+	transport
+} from './production.js';
 import { catalog, day, type Row, type Book } from './catalog.js';
 export const num = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 export const rs = (n: number) => '₹' + num(n);
@@ -45,6 +53,11 @@ const payable = (db: Book, r: Row) =>
 export function extra(db: Book, key: string, r: Row): Row {
 	const id = r.ID;
 	switch (key) {
+		case 'farms':
+		case 'pickups':
+		case 'settlements':
+		case 'treatments':
+			return productionDetails(db, key, r);
 		case 'orders': {
 			const v = invoice(db, r);
 			return {
@@ -91,6 +104,7 @@ export function extra(db: Book, key: string, r: Row): Row {
 				)
 				.reduce((s, o) => s + invoice(db, o).net, 0);
 			return {
+				...productionDetails(db, key, r),
 				'Live birds': num(birds),
 				Deaths: num(sum(logs, 'Deaths')),
 				'Feed kg': num(feed),
@@ -107,6 +121,7 @@ export function extra(db: Book, key: string, r: Row): Row {
 					.filter((x) => x.Date === day)
 					.reduce((a, x) => a + eggs(x), 0);
 			return {
+				...productionDetails(db, key, r),
 				'Live hens': num(hens),
 				'Eggs today': num(collected),
 				'Lay rate': hens ? num((100 * collected) / hens) + '%' : '—'
@@ -189,6 +204,32 @@ export function alertsFor(db: Book) {
 	function add(key: string, r: Row, title: string, summary: string, description: string) {
 		list.push({ title, summary, description, section: catalog[key].section, key, id: r.ID });
 	}
+	for (const farm of db.farms) {
+		const c = occupant(db, farm);
+		const label = farm.Name + ' · ' + farm.Shed;
+		if (!c) {
+			const held = farm['Placement state'] === 'On hold';
+			add(
+				'farms',
+				farm,
+				held ? 'Empty shed · On hold' : 'Empty shed · Placement pending',
+				label + ' · ' + num(+farm.Capacity) + ' chicks',
+				held ? farm['Hold reason'] : 'Confirm the actual load when the chicks arrive.'
+			);
+			list[list.length - 1].section = farm.Production === 'Layer' ? 2 : 1;
+		} else if (c['Harvest state'] !== 'Growing') {
+			const held = c['Harvest state'] === 'On hold';
+			add(
+				c.Hens ? 'flocks' : 'batches',
+				c,
+				held ? 'Harvest on hold' : 'Harvest ready',
+				label + ' · ' + num(remaining(db, c)) + ' birds',
+				held
+					? c['Hold reason']
+					: transport(db, c.ID).length + ' vehicle assignments. Review transport before harvest.'
+			);
+		}
+	}
 	for (const r of db.stock)
 		if (balance(db, r) <= +r['Reorder at'])
 			add(
@@ -267,7 +308,10 @@ export function validate(db: Book): string {
 				if (f.optional && !value) continue;
 				if (typeof value !== 'string' || !value.trim()) return 'Enter ' + f.name;
 				const t = f.type;
-				if (t.startsWith('@') && !find(db, t.slice(1), value))
+				if (
+					t.startsWith('@') &&
+					!(t === '@cycles' ? cycles(db).some((r) => r.ID === value) : find(db, t.slice(1), value))
+				)
 					return r.ID + ' needs a valid ' + f.name + '. Check linked records first.';
 				if (t.includes(',') && !t.split(',').includes(value)) return 'Invalid ' + f.name;
 				if (t === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'Invalid date';
@@ -310,8 +354,8 @@ export function validate(db: Book): string {
 	}
 	for (const r of db.hens)
 		if (find(db, 'orders', r.Order)?.Product !== 'Spent hens') return 'Select a spent hen order.';
-	if (!db.users.some((r) => r.Role === 'Administrator' && r.Status === 'Active'))
-		return 'Keep at least one active administrator.';
+	if (!db.users.some((r) => r.Role === 'Managing Director' && r.Status === 'Active'))
+		return 'Keep at least one active managing director.';
 	for (const r of db.orders) {
 		if (
 			['Table eggs', 'Chicks', 'Spent hens'].includes(r.Product) &&
@@ -369,5 +413,5 @@ export function validate(db: Book): string {
 		return 'Deductions exceed gross pay.';
 	if (db.leave.some((r) => r.From > r.To) || db.attendance.some((r) => +r.Hours > 24))
 		return 'Check leave dates and attendance hours.';
-	return '';
+	return checkProduction(db);
 }

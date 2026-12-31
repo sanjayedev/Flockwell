@@ -63,7 +63,8 @@ nav button {
 nav button:hover {
 	background: #28392f;
 }
-nav .active {
+nav button.active,
+nav button.active:hover {
 	background: #c3e89f;
 	color: #183a28;
 	font-weight: bold;

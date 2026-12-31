@@ -166,27 +166,28 @@
 		<details>
 			<summary>Roles and demo permissions</summary>
 			<p>
-				Administrators manage all records, approvals and backups. Managers can add and edit
-				operational records. Viewers can browse and export. All data is visible in this demo. Use
-				the sidebar profile to switch accounts.
+				Use User accounts to choose a role and Farm access to assign individual sheds to farm
+				managers and supervisors. The managing director has company-wide access. System
+				administrators manage accounts and configuration. This preview simulates permissions
+				locally.
 			</p>
 		</details>
-		<details>
-			<summary>Activity and audit history ({ws.log.length})</summary>
-			{#each ws.log as e, i (i)}
-				<details>
-					<summary>{e.action} · {e.actor} · {new Date(e.at).toLocaleString()}</summary>
-					{#each [e.before, e.after] as state, j (j)}
-						{#if state}<p>
-								{j ? 'After' : 'Before'} · {Object.entries(state)
-									.map(([k, v]) => k + ' = ' + v)
-									.join(' · ')}
-							</p>{/if}
-					{/each}
-				</details>
-			{:else}<p>No changes recorded.</p>{/each}
-		</details>
-		{#if ws.admin}
+		{#if ws.executive}<details>
+				<summary>Activity and audit history ({ws.log.length})</summary>
+				{#each ws.log as e, i (i)}
+					<details>
+						<summary>{e.action} · {e.actor} · {new Date(e.at).toLocaleString()}</summary>
+						{#each [e.before, e.after] as state, j (j)}
+							{#if state}<p>
+									{j ? 'After' : 'Before'} · {Object.entries(state)
+										.map(([k, v]) => k + ' = ' + v)
+										.join(' · ')}
+								</p>{/if}
+						{/each}
+					</details>
+				{:else}<p>No changes recorded.</p>{/each}
+			</details>
+		{/if}{#if ws.executive}
 			<details>
 				<summary>Backup and recovery</summary>
 				<p>Backups contain all records and activity from this browser. Only use sample data.</p>
@@ -231,7 +232,8 @@
 				class="issue wrap"
 				onclick={() => open(farm.Hens ? 2 : 1, farm.Hens ? 'flocks' : 'batches', farm.ID)}
 			>
-				{farm.Farm} · {farm.Shed}<span class="muted">{farm.ID}</span>
+				{db.farms.find((f) => f.ID === farm.Farm)?.Name} · {db.farms.find((f) => f.ID === farm.Farm)
+					?.Shed}<span class="muted">{farm.ID}</span>
 				<span class="push">{num(live(db, farm, !!farm.Hens))} birds</span>
 				<span class="muted">
 					{farm.Hens
