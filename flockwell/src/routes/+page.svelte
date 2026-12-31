@@ -4,14 +4,80 @@
 	import Farm from '#lib/dashboard/Farm.svelte';
 	import Records from '#lib/dashboard/Records.svelte';
 	import ProductionChart from '#lib/dashboard/ProductionChart.svelte';
-	import { sections, metrics, alerts } from '#lib/dashboard/demo.js';
+	import { metrics as layout } from '#lib/dashboard/demo.js';
+	import { onMount } from 'svelte';
+	import { sections, routes, icons, tabs, catalog } from '#lib/dashboard/catalog.js';
+	import { Workspace } from '#lib/dashboard/workspace.svelte.js';
+	import { summary, alertsFor, num, rs } from '#lib/dashboard/business.js';
+	import Summary from '#lib/dashboard/Summary.svelte';
+	const ws = new Workspace();
+	let totals = $derived(summary(ws.db));
+	let alerts = $derived(alertsFor(ws.db));
+	let metrics = $derived(
+		layout.map((item, i) => ({
+			...item,
+			value: [
+				num(totals.birds),
+				num(totals.eggs),
+				num(totals.feed / 1000) + ' t',
+				rs(totals.sales)
+			][i]
+		}))
+	);
+	let initial = $state('');
+	let focusId = $state('');
+	let profile: HTMLDialogElement;
+	let finder: HTMLDialogElement;
+	let query = $state('');
+	let matches = $derived(
+		query.trim()
+			? Object.entries(catalog)
+					.flatMap(([key, def]) =>
+						ws.db[key]
+							.filter((r) =>
+								[def.title, ...Object.values(r)]
+									.join(' ')
+									.toLowerCase()
+									.includes(query.trim().toLowerCase())
+							)
+							.map((r) => ({ key, def, r }))
+					)
+					.slice(0, 30)
+			: []
+	);
+	let navigation = $state(0);
+	function sync() {
+		const index = routes.indexOf(location.hash.slice(1));
+		if (index === active) return;
+		active = index > 0 ? index : 0;
+		initial = '';
+		focusId = '';
+		expanded = false;
+	}
+	onMount(() => {
+		ws.load();
+		sync();
+		window.addEventListener('popstate', sync);
+		return () => window.removeEventListener('popstate', sync);
+	});
+
 	let active = $state(0);
 	let expanded = $state(false);
 	let notice = $state<(typeof alerts)[number]>();
 	let dialog: HTMLDialogElement;
-	const groups: Record<number, string> = { 0: 'WORKSPACE', 1: 'PRODUCTION', 5: 'COMMERCE' };
-	function open(section: number) {
+	const groups: Record<number, string> = {
+		0: 'WORKSPACE',
+		1: 'PRODUCTION',
+		5: 'COMMERCE',
+		8: 'MANAGEMENT'
+	};
+	function open(section: number, key = '', id = '') {
+		initial = tabs[section].includes(key) ? key : '';
+		focusId = id;
 		active = section;
+		if (location.hash !== '#' + routes[section]) location.hash = routes[section];
+		navigation++;
+
 		expanded = false;
 		dialog.close();
 		window.scrollTo(0, 0);
@@ -24,7 +90,7 @@
 		return values.map((value, i) => i * 10 + ',' + (39 - value * 2)).join(' ');
 	}
 	function openNotice() {
-		if (notice) open(notice.section);
+		if (notice) open(notice.section, notice.key, notice.id);
 	}
 </script>
 
@@ -45,24 +111,78 @@
 			aria-current={i === active ? 'page' : undefined}
 			onclick={() => open(i)}
 		>
-			<Icon index={i} />{name}
+			<Icon index={icons[i]} />{name}
 		</button>
 	{/each}
 	<footer>
-		<div class="row">
-			<span>SE</span>
-			<div style="display:block;padding:0;font-size:14px">Sanjay E<em>Administrator</em></div>
-		</div>
+		<button
+			class="profile"
+			onclick={() => {
+				expanded = false;
+				profile.showModal();
+			}}
+		>
+			<span>
+				{ws.account.Name.split(' ')
+					.map((word) => word[0])
+					.join('')
+					.slice(0, 2)
+					.toUpperCase()}
+			</span><strong>
+				{ws.account.Name}<em>{ws.account.Role}</em>
+			</strong>
+		</button>
 	</footer>
 </nav>
-{#snippet issues()}
-	{#each alerts as item, i (item.title)}
+<dialog bind:this={profile} aria-label="Demo profile">
+	<h2>Switch demo account</h2>
+	<p>Preview permissions only. All records are local to this browser.</p>
+	{#each ws.db.users.filter((r) => r.Status === 'Active') as user (user.ID)}<button
+			class="issue"
+			onclick={() => {
+				ws.user = user.ID;
+				profile.close();
+				open(0);
+			}}
+		>
+			{user.Name} · {user.Role}
+		</button>{/each}<button onclick={() => profile.close()}>Close</button>
+</dialog>
+
+<dialog bind:this={finder} aria-label="Global search">
+	<h2>Search all records</h2>
+	<input
+		class="finder"
+		type="search"
+		aria-label="Search term"
+		placeholder="Find a customer, batch, order or location"
+		bind:value={query}
+	/>
+	{#each matches as match (match.r.ID)}
+		<button
+			class="issue"
+			onclick={() => {
+				finder.close();
+				open(match.def.section, match.key, match.r.ID);
+			}}
+		>
+			<span>
+				{match.def.title} · {match.r.ID}<small>
+					{Object.values(match.r).slice(1, 4).join(' · ')}
+				</small>
+			</span>
+		</button>
+	{:else}{#if query.trim()}<p>No matching records.</p>{/if}{/each}
+	<button onclick={() => finder.close()}>Close</button>
+</dialog>
+{#snippet issues(limit = alerts.length)}
+	{#each alerts.slice(0, limit) as item, i (item.id)}
 		<button class="issue" onclick={() => showAlert(item)}>
 			<i class={{ warning: i === 0, delivery: i === 2 }}>
-				<Icon index={i ? item.section : 11} />
+				<Icon index={i ? icons[item.section] : 11} />
 			</i><span>{item.title}<small>{item.summary}</small></span>
 		</button>
-	{/each}
+	{:else}<p>No outstanding alerts.</p>{/each}
 {/snippet}
 <main>
 	<header>
@@ -75,25 +195,60 @@
 			☰
 		</button>
 		<span class="muted">Workspace / </span><b>{sections[active]}</b>
-		<div class="push row muted">31 Dec 2026</div>
+		<div class="push row muted">
+			<button
+				aria-label="Search all records"
+				onclick={() => {
+					query = '';
+					finder.showModal();
+				}}
+			>
+				<svg
+					width="18"
+					height="18"
+					viewBox="0 0 24 24"
+					stroke="currentColor"
+					stroke-width="2"
+					fill="none"
+				>
+					<circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+				</svg>
+			</button>
+			{#if active}<button class="green" onclick={() => open(0)}>Overview</button>{/if}
+		</div>
 		<button aria-label="Notifications" onclick={() => showAlert()}>
-			<Icon index={9} /><b style="color:#c47918;margin-left:-16px;margin-top:-16px">•</b>
+			<Icon index={9} /><b style="color:#c47918;margin-left:-16px;margin-top:-16px">
+				{alerts.length || ''}
+			</b>
 		</button>
 	</header>
 	<article>
+		{#if ws.error}<p role="alert">{ws.error}</p>{/if}
+		{#if ws.message}<button class="toast" onclick={() => (ws.message = '')}>
+				{ws.message} ×
+			</button>{/if}
 		<div class="hero">
 			<h1>{active ? sections[active] : 'Operations overview'}</h1>
-			<p>All locations · Demo data</p>
+			<p>All locations · Local demo · 31 Dec 2026</p>
 			<Farm />
 		</div>
 		{#if active}
-			<Records section={active} {open} />
+			<Summary section={active} {ws} {open} />
+			{#key active + ':' + navigation}<Records
+					section={active}
+					{open}
+					{ws}
+					{initial}
+					{focusId}
+				/>{/key}
 		{:else}
 			<div class="grid">
 				{#each metrics as metric (metric.label)}
 					<button class="stat" onclick={() => open(metric.section)}>
 						<div class="label"><Icon index={metric.icon} />{metric.label}</div>
-						<strong>{metric.value}</strong><b>+{metric.change}</b><small>vs yesterday</small>
+						<strong>{metric.value}</strong><small>
+							{metric.label === 'Live birds' ? 'Active flocks & batches' : '31 Dec 2026'}
+						</small>
 						<svg aria-hidden="true" class="spark" viewBox="0 0 82 40">
 							<defs>
 								<linearGradient id={'g' + metric.icon} x2="0" y2="1">
@@ -118,16 +273,21 @@
 				{/each}
 			</div>
 			<div class="split">
-				<ProductionChart />
+				<ProductionChart records={ws.db.eggs} />
 				<section>
 					<div class="row" style="margin:7px 0 9px">
 						<h2>Needs attention</h2>
 						<b class="count">{alerts.length}</b>
 					</div>
-					{@render issues()}
+					{@render issues(3)}{#if alerts.length > 3}<button
+							class="green"
+							onclick={() => showAlert()}
+						>
+							View all alerts ({alerts.length})
+						</button>{/if}
 				</section>
 			</div>
-			<Records section={7} overview {open} />
+			<Records section={10} overview {ws} {open} /><Summary section={0} {ws} {open} />
 		{/if}
 	</article>
 </main>

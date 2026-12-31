@@ -7,6 +7,7 @@ it('opens stock alerts and dispatch details', async () => {
 	await render(Dashboard);
 	await page.getByRole('button', { name: /Feed stock running low/ }).click();
 	await page.getByRole('button', { name: 'Open Inventory' }).click();
+	await page.getByRole('button', { name: 'Close' }).click();
 	await expect.element(page.getByRole('heading', { name: 'Inventory' })).toBeInTheDocument();
 	await page.getByRole('button', { name: 'Overview' }).last().click();
 	await page.getByRole('button', { name: 'SO-1048' }).click();

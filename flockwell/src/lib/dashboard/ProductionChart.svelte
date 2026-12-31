@@ -1,11 +1,29 @@
 <script lang="ts">
+	import type { Row } from './catalog.js';
+	import { eggs } from './business.js';
+	let { records }: { records: Row[] } = $props();
 	let period = $state(7);
-	const weekly = [39, 41, 38, 44, 42, 41.52, 42.85];
-	const monthly = [38, 39, 40, 42, 44, 41, 42.12];
-	let current = $derived(period === 7 ? weekly : monthly);
-	let previous = $derived(
-		period === 7 ? [34, 36, 33, 39, 37, 41, 38] : [32, 35, 34, 38, 39, 40, 37]
-	);
+	function daily(index: number) {
+		const date = new Date(Date.UTC(2026, 11, index)).toISOString().slice(0, 10);
+		return records.filter((r) => r.Date === date).reduce((a, r) => a + eggs(r), 0) / 1000;
+	}
+	function series(end: number, size: number) {
+		return Array.from(
+			{ length: 7 },
+			(_, i) =>
+				Math.round(
+					(100 *
+						Array.from({ length: size }, (_, j) => daily(end - (6 - i) * size - j)).reduce(
+							(a, b) => a + b,
+							0
+						)) /
+						size
+				) / 100
+		);
+	}
+	let current = $derived(series(31, period / 7));
+	let previous = $derived(series(31 - period, period / 7));
+	let scale = $derived(Math.max(5, Math.ceil(Math.max(...current, ...previous) / 5) * 5));
 </script>
 
 <section>
@@ -19,15 +37,15 @@
 		<span>{period === 7 ? 'Daily collection' : '4-day average'}</span><span>Previous period</span>
 	</div>
 	<div class="plot">
-		{#each [0, 10, 20, 30, 40, 50] as tick (tick)}
-			<div class="tick" style:bottom={tick * 2 + '%'}><span>{tick}{tick ? 'k' : ''}</span></div>
-		{/each}
+		{#each [0, 1, 2, 3, 4, 5] as tick (tick)}<div class="tick" style:bottom={tick * 20 + '%'}>
+				<span>{(tick * scale) / 5}{tick ? 'k' : ''}</span>
+			</div>{/each}
 		{#each current as value, i (i)}
 			<div class="pair" data-tip={value + 'k / ' + previous[i] + 'k'}>
-				<div class="bar" style:height={value * 2 + '%'}></div>
-				<div class="bar" style:height={previous[i] * 2 + '%'}></div>
+				<div class="bar" style:height={(value * 100) / scale + '%'}></div>
+				<div class="bar" style:height={(previous[i] * 100) / scale + '%'}></div>
 				<small>
-					{period === 7 ? 25 + i : 4 + i * 4} Dec<span class="sr-only">
+					{31 - ((6 - i) * period) / 7} Dec<span class="sr-only">
 						{value} thousand eggs, previously {previous[i]} thousand
 					</span>
 				</small>
